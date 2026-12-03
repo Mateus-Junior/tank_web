@@ -3,67 +3,56 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tank Game</title>
+  <title>Tank Game — Melhor de 3</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="game-layout">
     <section class="controls controls-left" aria-label="Controles do jogador 1">
       <h2>Jogador 1</h2>
-      <div class="player-hud player-one-hud">
-        <strong>Tanque verde</strong>
-        <span id="vidasP1" class="life-count">5 / 5</span>
-        <span id="coracoesP1" class="hearts" aria-label="5 vidas">♥ ♥ ♥ ♥ ♥</span>
-      </div>
-      <div class="dpad">
-        <button data-player="1" data-direction="7" aria-label="Noroeste">↖</button>
-        <button data-player="1" data-direction="0" aria-label="Norte">↑</button>
-        <button data-player="1" data-direction="1" aria-label="Nordeste">↗</button>
-        <button data-player="1" data-direction="6" aria-label="Oeste">←</button>
-        <button data-player="1" data-direction="2" aria-label="Leste">→</button>
-        <button data-player="1" data-direction="5" aria-label="Sudoeste">↙</button>
-        <button data-player="1" data-direction="4" aria-label="Sul">↓</button>
-        <button data-player="1" data-direction="3" aria-label="Sudeste">↘</button>
+      <div class="dpad" aria-label="Direções do jogador 1">
+        <button data-player="1" data-direction="0" aria-label="Cima">↑</button>
+        <button data-player="1" data-direction="3" aria-label="Esquerda">←</button>
+        <button data-player="1" data-direction="1" aria-label="Direita">→</button>
+        <button data-player="1" data-direction="2" aria-label="Baixo">↓</button>
       </div>
       <button class="fire" data-player="1">ATIRAR</button>
+      <p class="key-hint">PC: W A S D<br>Atirar: Espaço</p>
     </section>
 
     <section class="arena">
-      <header><strong>TANK GAME</strong><span id="status">Aguardando início</span></header>
+      <header>
+        <strong>TANK GAME</strong>
+        <span id="status">Prepare-se!</span>
+      </header>
+      <div class="scoreboard">
+        <div class="score player-one"><b>JOGADOR 1</b><span id="lives1">♥ ♥ ♥ ♥ ♥</span><strong id="score1">0</strong></div>
+        <div class="round-info"><b id="roundLabel">RODADA 1</b><small>Melhor de 3</small></div>
+        <div class="score player-two"><b>JOGADOR 2</b><span id="lives2">♥ ♥ ♥ ♥ ♥</span><strong id="score2">0</strong></div>
+      </div>
       <canvas id="gameCanvas" aria-label="Campo de batalha"></canvas>
-      <footer><span>Mapa: 19 × 38</span><button id="newMap">Novo mapa</button></footer>
+      <footer><span>PC: WASD × Setas | Disparos: Espaço × Enter</span><button id="newMap">Novo mapa</button></footer>
     </section>
 
     <section class="controls controls-right" aria-label="Controles do jogador 2">
       <h2>Jogador 2</h2>
-      <div class="player-hud player-two-hud">
-        <strong>Tanque azul</strong>
-        <span id="vidasP2" class="life-count">5 / 5</span>
-        <span id="coracoesP2" class="hearts" aria-label="5 vidas">♥ ♥ ♥ ♥ ♥</span>
-      </div>
-      <div class="dpad">
-        <button data-player="2" data-direction="7" aria-label="Noroeste">↖</button>
-        <button data-player="2" data-direction="0" aria-label="Norte">↑</button>
-        <button data-player="2" data-direction="1" aria-label="Nordeste">↗</button>
-        <button data-player="2" data-direction="6" aria-label="Oeste">←</button>
-        <button data-player="2" data-direction="2" aria-label="Leste">→</button>
-        <button data-player="2" data-direction="5" aria-label="Sudoeste">↙</button>
-        <button data-player="2" data-direction="4" aria-label="Sul">↓</button>
-        <button data-player="2" data-direction="3" aria-label="Sudeste">↘</button>
+      <div class="dpad" aria-label="Direções do jogador 2">
+        <button data-player="2" data-direction="0" aria-label="Cima">↑</button>
+        <button data-player="2" data-direction="3" aria-label="Esquerda">←</button>
+        <button data-player="2" data-direction="1" aria-label="Direita">→</button>
+        <button data-player="2" data-direction="2" aria-label="Baixo">↓</button>
       </div>
       <button class="fire" data-player="2">ATIRAR</button>
+      <p class="key-hint">PC: Setas<br>Atirar: Enter</p>
     </section>
   </main>
-
-  <div id="gameOverlay" class="game-overlay">
-    <div class="overlay-panel">
-      <div id="overlayMark" class="overlay-mark">⚔</div>
+  <div id="overlay" class="overlay hidden">
+    <div class="overlay-card">
       <h1 id="overlayTitle">TANK GAME</h1>
-      <p id="overlayMessage">Dois tanques, cinco vidas cada. Quem será o vencedor?</p>
-      <button id="overlayButton" class="start-button">INICIAR PARTIDA</button>
+      <p id="overlayText"></p>
+      <button id="overlayButton">JOGAR</button>
     </div>
   </div>
-
   <script src="game.js"></script>
 </body>
 </html>

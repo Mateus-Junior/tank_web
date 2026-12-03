@@ -1,475 +1,173 @@
-// Dimensões lógicas do mapa
+// Tank Game: duelo local, rio aleatorio e melhor de três.
 const LINHAS = 19;
 const COLUNAS = 38;
-
-// Tipos de terreno: 0 = livre, 1 = obstáculo, 2 = ponte
-const LIVRE = 0;
-const OBSTACULO = 1;
-const PONTE = 2;
+const LIVRE = 0, OBSTACULO = 1, PONTE = 2, RIO = 3;
 const VIDAS_INICIAIS = 5;
-let jogoAtivo = false;
-
-const canvas = document.getElementById("gameCanvas");
-const ctx = canvas.getContext("2d");
+const MAX_TIROS = 3;
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
 const mapa = [];
+const DIRECOES = [ [0,-1], [1,0], [0,1], [-1,0] ]; // cima, direita, baixo, esquerda
+const teclas = new Set();
+let jogoAtivo = false;
+let partidaEncerrada = false;
+let pontuacao = {1:0, 2:0};
+let rodada = 1;
+let orientacaoRio = 'horizontal';
+let faixaRio = 0;
+let pontePos = 0;
+let ultimoVencedorRodada = 0;
 
-// Direções: 0=N, 1=NE, 2=E, 3=SE, 4=S, 5=SO, 6=O, 7=NO
-const DIRECOES = [
-  [0, -1], [1, -1], [1, 0], [1, 1],
-  [0, 1], [-1, 1], [-1, 0], [-1, -1]
-];
-
-// Posições em células do mapa. Cada jogador mantém a direção pressionada.
 const jogadores = {
-  1: { coluna: 2, linha: 2, direcao: 4, movimento: null, cor: "#24d05a", contorno: "#075b27", tiro: null, vidas: VIDAS_INICIAIS },
-  2: { coluna: 35, linha: 16, direcao: 0, movimento: null, cor: "#35a8ff", contorno: "#07518a", tiro: null, vidas: VIDAS_INICIAIS }
+  1: {coluna:2, linha:2, direcao:2, movimento:null, cor:'#24d05a', contorno:'#075b27', vidas:VIDAS_INICIAIS, tiros:[], inicio:{coluna:2,linha:2}},
+  2: {coluna:35, linha:16, direcao:0, movimento:null, cor:'#35a8ff', contorno:'#07518a', vidas:VIDAS_INICIAIS, tiros:[], inicio:{coluna:35,linha:16}}
 };
 
-const overlay = document.getElementById("gameOverlay");
-const overlayTitle = document.getElementById("overlayTitle");
-const overlayMessage = document.getElementById("overlayMessage");
-const overlayButton = document.getElementById("overlayButton");
-const status = document.getElementById("status");
+const $ = id => document.getElementById(id);
+function indice(linha,coluna){ return linha * COLUNAS + coluna; }
+function definirCelula(linha,coluna,tipo){ if(linha>=0&&linha<LINHAS&&coluna>=0&&coluna<COLUNAS) mapa[indice(linha,coluna)] = tipo; }
+function obterCelula(linha,coluna){ if(linha<0||linha>=LINHAS||coluna<0||coluna>=COLUNAS) return OBSTACULO; return mapa[indice(linha,coluna)]; }
+function celulaEhRio(linha,coluna){ return obterCelula(linha,coluna) === RIO; }
 
-function atualizarHUD() {
-  [1, 2].forEach(numero => {
-    const vidas = jogadores[numero].vidas;
-    document.getElementById(`vidasP${numero}`).textContent = `${vidas} / ${VIDAS_INICIAIS}`;
-    document.getElementById(`coracoesP${numero}`).textContent =
-      `${"♥ ".repeat(vidas)}${"♡ ".repeat(VIDAS_INICIAIS - vidas)}`.trim();
-    document.getElementById(`coracoesP${numero}`).setAttribute("aria-label", `${vidas} vidas restantes`);
-  });
-}
+function gerarMapa(){
+  mapa.length=0;
+  for(let i=0;i<LINHAS*COLUNAS;i++) mapa.push(LIVRE);
+  for(let c=0;c<COLUNAS;c++){ definirCelula(0,c,OBSTACULO); definirCelula(LINHAS-1,c,OBSTACULO); }
+  for(let l=0;l<LINHAS;l++){ definirCelula(l,0,OBSTACULO); definirCelula(l,COLUNAS-1,OBSTACULO); }
 
-function mostrarTela(titulo, mensagem, textoBotao, marca = "⚔") {
-  overlayTitle.textContent = titulo;
-  overlayMessage.textContent = mensagem;
-  overlayButton.textContent = textoBotao;
-  document.getElementById("overlayMark").textContent = marca;
-  overlay.classList.remove("hidden");
-}
-
-function ocultarTela() {
-  overlay.classList.add("hidden");
-}
-
-function receberDano(numero) {
-  if (!jogoAtivo) return;
-  const jogador = jogadores[numero];
-  jogador.vidas = Math.max(0, jogador.vidas - 1);
-  atualizarHUD();
-  status.textContent = `Jogador ${numero} foi atingido!`;
-
-  if (jogador.vidas === 0) {
-    encerrarJogo(numero === 1 ? 2 : 1);
-  }
-}
-
-function encerrarJogo(vencedor) {
-  jogoAtivo = false;
-  jogadores[1].movimento = null;
-  jogadores[2].movimento = null;
-  jogadores[1].tiro = null;
-  jogadores[2].tiro = null;
-  const nome = vencedor === 1 ? "VERDE" : "AZUL";
-  const cor = vencedor === 1 ? "#24d05a" : "#35a8ff";
-  overlayTitle.textContent = `TANQUE ${nome} VENCEU!`;
-  overlayTitle.style.color = cor;
-  overlayMessage.textContent = `O tanque ${nome.toLowerCase()} venceu a batalha!`;
-  overlayButton.textContent = "JOGAR NOVAMENTE";
-  document.getElementById("overlayMark").textContent = "🏆";
-  overlay.classList.remove("hidden");
-  status.textContent = `Vitória do tanque ${nome.toLowerCase()}`;
-  desenharMapa();
-}
-
-function iniciarPartida() {
-  jogoAtivo = false;
-  jogadores[1].coluna = 2;
-  jogadores[1].linha = 2;
-  jogadores[1].direcao = 4;
-  jogadores[1].movimento = null;
-  jogadores[1].tiro = null;
-  jogadores[1].vidas = VIDAS_INICIAIS;
-
-  jogadores[2].coluna = 35;
-  jogadores[2].linha = 16;
-  jogadores[2].direcao = 0;
-  jogadores[2].movimento = null;
-  jogadores[2].tiro = null;
-  jogadores[2].vidas = VIDAS_INICIAIS;
-
-  gerarMapa();
-  atualizarHUD();
-  overlayTitle.style.color = "";
-  status.textContent = "Partida em andamento";
-  jogoAtivo = true;
-  ocultarTela();
-  desenharMapa();
-}
-
-function indice(linha, coluna) {
-  // Converte linha/coluna (começando em zero) em índice de lista.
-  return linha * COLUNAS + coluna;
-}
-
-function definirCelula(linha, coluna, tipo) {
-  if (linha < 0 || linha >= LINHAS || coluna < 0 || coluna >= COLUNAS) return;
-  mapa[indice(linha, coluna)] = tipo;
-}
-
-function obterCelula(linha, coluna) {
-  if (linha < 0 || linha >= LINHAS || coluna < 0 || coluna >= COLUNAS) {
-    return OBSTACULO; // Fora do mapa é considerado bloqueado.
-  }
-  return mapa[indice(linha, coluna)];
-}
-
-function gerarMapa() {
-  mapa.length = 0;
-  for (let i = 0; i < LINHAS * COLUNAS; i++) mapa.push(LIVRE);
-
-  // Borda externa de obstáculos.
-  for (let coluna = 0; coluna < COLUNAS; coluna++) {
-    definirCelula(0, coluna, OBSTACULO);
-    definirCelula(LINHAS - 1, coluna, OBSTACULO);
-  }
-  for (let linha = 0; linha < LINHAS; linha++) {
-    definirCelula(linha, 0, OBSTACULO);
-    definirCelula(linha, COLUNAS - 1, OBSTACULO);
-  }
-
-  // Obstáculos internos aleatórios, mantendo as áreas iniciais livres.
-  for (let linha = 2; linha < LINHAS - 2; linha++) {
-    for (let coluna = 2; coluna < COLUNAS - 2; coluna++) {
-      const pertoDoInicioP1 = linha < 5 && coluna < 5;
-      const pertoDoInicioP2 = linha > LINHAS - 6 && coluna > COLUNAS - 6;
-      if (!pertoDoInicioP1 && !pertoDoInicioP2 && Math.random() < 0.10) {
-        definirCelula(linha, coluna, OBSTACULO);
-      }
-    }
-  }
-
-  // Ponte central: escolhe orientação horizontal ou vertical.
-  if (Math.random() < 0.5) {
-    const linhaPonte = Math.floor(LINHAS / 2);
-    for (let coluna = 15; coluna <= 22; coluna++) definirCelula(linhaPonte, coluna, PONTE);
+  // O rio atravessa o mapa inteiro e tem exatamente três células de largura.
+  orientacaoRio = Math.random()<0.5 ? 'horizontal' : 'vertical';
+  if(orientacaoRio==='horizontal'){
+    faixaRio = Math.floor(LINHAS/2)-1;
+    for(let l=faixaRio;l<faixaRio+3;l++) for(let c=1;c<COLUNAS-1;c++) definirCelula(l,c,RIO);
+    pontePos = Math.floor(COLUNAS/2);
+    // Ponte de uma célula de largura atravessando as três células do rio.
+    for(let l=faixaRio;l<faixaRio+3;l++) definirCelula(l,pontePos,PONTE);
   } else {
-    const colunaPonte = Math.floor(COLUNAS / 2);
-    for (let linha = 5; linha <= 13; linha++) definirCelula(linha, colunaPonte, PONTE);
+    faixaRio = Math.floor(COLUNAS/2)-1;
+    for(let c=faixaRio;c<faixaRio+3;c++) for(let l=1;l<LINHAS-1;l++) definirCelula(l,c,RIO);
+    pontePos = Math.floor(LINHAS/2);
+    for(let c=faixaRio;c<faixaRio+3;c++) definirCelula(pontePos,c,PONTE);
   }
 
+  // Obstáculos aleatórios; não bloqueiam o rio, a ponte ou as áreas de nascimento.
+  for(let l=2;l<LINHAS-2;l++) for(let c=2;c<COLUNAS-2;c++){
+    const pertoP1=l<5&&c<5, pertoP2=l>LINHAS-6&&c>COLUNAS-6;
+    if(!pertoP1&&!pertoP2&&obterCelula(l,c)===LIVRE&&Math.random()<0.085) definirCelula(l,c,OBSTACULO);
+  }
+}
+
+function obterGeometria(){
+  const r=canvas.getBoundingClientRect(), tam=Math.min(r.width/COLUNAS,r.height/LINHAS);
+  return {tam,ox:(r.width-COLUNAS*tam)/2,oy:(r.height-LINHAS*tam)/2};
+}
+function desenharTanque(j,g){
+  const {tam,ox,oy}=g, x=ox+j.coluna*tam, y=oy+j.linha*tam, m=tam*.13, s=tam-2*m;
+  ctx.fillStyle=j.cor; ctx.fillRect(x+m,y+m,s,s); ctx.strokeStyle=j.contorno; ctx.lineWidth=Math.max(1,tam*.045); ctx.strokeRect(x+m,y+m,s,s);
+  const cx=x+tam/2, cy=y+tam/2, len=tam*.3;
+  ctx.strokeStyle='#fff'; ctx.lineWidth=Math.max(2,tam*.1); ctx.lineCap='square'; ctx.beginPath();
+  if(j.direcao===0){ctx.moveTo(cx-len/2,y+m);ctx.lineTo(cx+len/2,y+m);}
+  if(j.direcao===1){ctx.moveTo(x+tam-m,cy-len/2);ctx.lineTo(x+tam-m,cy+len/2);}
+  if(j.direcao===2){ctx.moveTo(cx-len/2,y+tam-m);ctx.lineTo(cx+len/2,y+tam-m);}
+  if(j.direcao===3){ctx.moveTo(x+m,cy-len/2);ctx.lineTo(x+m,cy+len/2);} ctx.stroke();
+}
+function desenharTiro(t,g){
+  const {tam,ox,oy}=g, x=ox+(t.coluna+.5)*tam, y=oy+(t.linha+.5)*tam;
+  ctx.fillStyle=t.cor; ctx.beginPath(); ctx.arc(x,y,tam*.17,0,Math.PI*2); ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=1; ctx.stroke();
+}
+function desenharMapa(){
+  const r=canvas.getBoundingClientRect(); if(!r.width||!r.height||mapa.length!==LINHAS*COLUNAS)return;
+  const g=obterGeometria(),{tam,ox,oy}=g; ctx.clearRect(0,0,r.width,r.height); ctx.fillStyle='#829875';ctx.fillRect(0,0,r.width,r.height);
+  for(let l=0;l<LINHAS;l++)for(let c=0;c<COLUNAS;c++){
+    const tipo=obterCelula(l,c),x=ox+c*tam,y=oy+l*tam;
+    ctx.fillStyle=tipo===OBSTACULO?'#59645b':tipo===PONTE?'#c49a5a':tipo===RIO?'#247ca5':'#829875';
+    ctx.fillRect(x,y,tam,tam);ctx.strokeStyle='#263329';ctx.lineWidth=Math.max(1,Math.min(2,tam*.07));ctx.strokeRect(x,y,tam,tam);
+    if(tipo===RIO){ctx.strokeStyle='#55b6d8';ctx.lineWidth=Math.max(1,tam*.035);ctx.beginPath();if(orientacaoRio==='horizontal'){ctx.moveTo(x+tam*.15,y+tam*.5);ctx.lineTo(x+tam*.85,y+tam*.5);}else{ctx.moveTo(x+tam*.5,y+tam*.15);ctx.lineTo(x+tam*.5,y+tam*.85);}ctx.stroke();}
+    if(tipo===PONTE){ctx.strokeStyle='#805b32';ctx.lineWidth=Math.max(1,tam*.07);ctx.beginPath();if(orientacaoRio==='horizontal'){ctx.moveTo(x+tam*.18,y+tam*.25);ctx.lineTo(x+tam*.82,y+tam*.25);ctx.moveTo(x+tam*.18,y+tam*.75);ctx.lineTo(x+tam*.82,y+tam*.75);}else{ctx.moveTo(x+tam*.25,y+tam*.18);ctx.lineTo(x+tam*.25,y+tam*.82);ctx.moveTo(x+tam*.75,y+tam*.18);ctx.lineTo(x+tam*.75,y+tam*.82);}ctx.stroke();}
+  }
+  ctx.strokeStyle='#101810';ctx.lineWidth=2;ctx.strokeRect(ox+1,oy+1,COLUNAS*tam-2,LINHAS*tam-2);
+  for(const n of [1,2]){desenharTanque(jogadores[n],g);jogadores[n].tiros.forEach(t=>desenharTiro(t,g));}
+}
+
+function atualizarHUD(){
+  $('lives1').textContent='♥ '.repeat(jogadores[1].vidas).trim()||'—';
+  $('lives2').textContent='♥ '.repeat(jogadores[2].vidas).trim()||'—';
+  $('score1').textContent=pontuacao[1]; $('score2').textContent=pontuacao[2]; $('roundLabel').textContent=`RODADA ${Math.min(rodada,3)}`;
+}
+function resetarTanques(){
+  for(const n of [1,2]){const j=jogadores[n];j.coluna=j.inicio.coluna;j.linha=j.inicio.linha;j.direcao=n===1?2:3;j.movimento=null;j.vidas=VIDAS_INICIAIS;j.tiros=[];}
+  atualizarHUD();desenharMapa();
+}
+function iniciarPartida(){
+  pontuacao={1:0,2:0};rodada=1;partidaEncerrada=false;gerarMapa();resetarTanques();jogoAtivo=true;$('status').textContent='Batalha em andamento';$('overlay').classList.add('hidden');
+}
+function mostrarOverlay(titulo,texto,botao='CONTINUAR'){$('overlayTitle').textContent=titulo;$('overlayText').textContent=texto;$('overlayButton').textContent=botao;$('overlay').classList.remove('hidden');}
+function perderVida(numero,motivo){
+  const j=jogadores[numero];if(!jogoAtivo||j.vidas<=0)return;
+  j.vidas--;j.tiros=[];j.movimento=null;
+  $('status').textContent=`Jogador ${numero} ${motivo} — perdeu uma vida`;
+  if(j.vidas<=0){encerrarRodada(numero===1?2:1);return;}
+  // Reaparece no ponto inicial da sua metade do mapa.
+  j.coluna=j.inicio.coluna;j.linha=j.inicio.linha;j.direcao=numero===1?2:3;
+  if(jogadores[numero===1?2:1].coluna===j.coluna&&jogadores[numero===1?2:1].linha===j.linha){j.coluna+=numero===1?1:-1;}
+  atualizarHUD();desenharMapa();
+}
+function encerrarRodada(vencedor){
+  jogoAtivo=false;ultimoVencedorRodada=vencedor;pontuacao[vencedor]++;atualizarHUD();
+  if(pontuacao[vencedor]>=2){partidaEncerrada=true;mostrarOverlay(`JOGADOR ${vencedor} VENCEU!`,`Placar final: ${pontuacao[1]} × ${pontuacao[2]}. Vitória na melhor de 3!`,'NOVA PARTIDA');$('status').textContent=`Jogador ${vencedor} venceu a partida!`;}
+  else{rodada++;mostrarOverlay(`JOGADOR ${vencedor} VENCEU A RODADA`,`Placar: ${pontuacao[1]} × ${pontuacao[2]}. A próxima rodada começa no mesmo mapa.`,'PRÓXIMA RODADA');$('status').textContent=`Jogador ${vencedor} venceu a rodada`;}
+}
+function proximaRodada(){resetarTanques();jogoAtivo=true;$('overlay').classList.add('hidden');$('status').textContent=`Rodada ${rodada} — mesmo mapa`;}
+
+function moverJogador(numero,direcao){
+  if(!jogoAtivo)return;const j=jogadores[numero];if(direcao===undefined)direcao=j.movimento;if(direcao===null||direcao===undefined)return;
+  j.direcao=direcao;const [dx,dy]=DIRECOES[direcao],nc=j.coluna+dx,nl=j.linha+dy,terreno=obterCelula(nl,nc);
+  if(terreno===OBSTACULO)return;
+  const outro=jogadores[numero===1?2:1];if(outro.coluna===nc&&outro.linha===nl)return;
+  if(terreno===RIO){perderVida(numero,'caiu no rio');return;}
+  j.coluna=nc;j.linha=nl;desenharMapa();
+}
+function atirar(numero){
+  if(!jogoAtivo)return;const j=jogadores[numero];if(j.tiros.length>=MAX_TIROS)return;
+  const [dx,dy]=DIRECOES[j.direcao],c=j.coluna+dx,l=j.linha+dy;
+  if(obterCelula(l,c)===OBSTACULO||obterCelula(l,c)===RIO)return;
+  j.tiros.push({coluna:c,linha:l,direcao:j.direcao,passos:1,cor:j.cor});desenharMapa();
+}
+function atualizarTiros(numero){
+  if(!jogoAtivo)return;const j=jogadores[numero],outro=jogadores[numero===1?2:1];
+  for(let i=j.tiros.length-1;i>=0;i--){const t=j.tiros[i],[dx,dy]=DIRECOES[t.direcao],nc=t.coluna+dx,nl=t.linha+dy,terreno=obterCelula(nl,nc);
+    if(terreno===OBSTACULO||terreno===RIO){j.tiros.splice(i,1);continue;}
+    if(outro.coluna===nc&&outro.linha===nl){j.tiros.splice(i,1);perderVida(numero===1?2:1,`foi atingido pelo Jogador ${numero}`);if(!jogoAtivo)return;continue;}
+    t.coluna=nc;t.linha=nl;t.passos++;if(t.passos>14)j.tiros.splice(i,1);
+  }
   desenharMapa();
 }
 
-function obterGeometria() {
-  const rect = canvas.getBoundingClientRect();
-  const largura = rect.width;
-  const altura = rect.height;
-  const tamanhoCelula = Math.min(largura / COLUNAS, altura / LINHAS);
-  return {
-    tamanhoCelula,
-    offsetX: (largura - COLUNAS * tamanhoCelula) / 2,
-    offsetY: (altura - LINHAS * tamanhoCelula) / 2
-  };
-}
-
-function desenharTanque(jogador, geometria) {
-  const { tamanhoCelula, offsetX, offsetY } = geometria;
-  const x = offsetX + jogador.coluna * tamanhoCelula;
-  const y = offsetY + jogador.linha * tamanhoCelula;
-  const margem = tamanhoCelula * 0.13;
-  const tamanho = tamanhoCelula - margem * 2;
-  const espessura = Math.max(2, tamanhoCelula * 0.09);
-
-  // Corpo do tanque e borda externa.
-  ctx.fillStyle = jogador.cor;
-  ctx.fillRect(x + margem, y + margem, tamanho, tamanho);
-  ctx.strokeStyle = jogador.contorno;
-  ctx.lineWidth = Math.max(1, tamanhoCelula * 0.045);
-  ctx.strokeRect(x + margem, y + margem, tamanho, tamanho);
-
-  // Marcador branco sobre a borda: meio das laterais para N/S/L/O;
-  // quinas para as quatro direções diagonais.
-  const centroX = x + tamanhoCelula / 2;
-  const centroY = y + tamanhoCelula / 2;
-  const meio = tamanhoCelula / 2;
-  const comprimento = tamanhoCelula * 0.28;
-  const canto = tamanhoCelula * 0.16;
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = espessura;
-  ctx.lineCap = "square";
-  ctx.beginPath();
-
-  switch (jogador.direcao) {
-    case 0: // Norte: meio da borda superior
-      ctx.moveTo(centroX - comprimento / 2, y + margem);
-      ctx.lineTo(centroX + comprimento / 2, y + margem);
-      break;
-    case 1: // Nordeste: quina superior direita
-      ctx.moveTo(x + tamanhoCelula - margem - canto, y + margem);
-      ctx.lineTo(x + tamanhoCelula - margem, y + margem);
-      ctx.lineTo(x + tamanhoCelula - margem, y + margem + canto);
-      break;
-    case 2: // Leste: meio da borda direita
-      ctx.moveTo(x + tamanhoCelula - margem, centroY - comprimento / 2);
-      ctx.lineTo(x + tamanhoCelula - margem, centroY + comprimento / 2);
-      break;
-    case 3: // Sudeste: quina inferior direita
-      ctx.moveTo(x + tamanhoCelula - margem, y + tamanhoCelula - margem - canto);
-      ctx.lineTo(x + tamanhoCelula - margem, y + tamanhoCelula - margem);
-      ctx.lineTo(x + tamanhoCelula - margem - canto, y + tamanhoCelula - margem);
-      break;
-    case 4: // Sul: meio da borda inferior
-      ctx.moveTo(centroX - comprimento / 2, y + tamanhoCelula - margem);
-      ctx.lineTo(centroX + comprimento / 2, y + tamanhoCelula - margem);
-      break;
-    case 5: // Sudoeste: quina inferior esquerda
-      ctx.moveTo(x + margem + canto, y + tamanhoCelula - margem);
-      ctx.lineTo(x + margem, y + tamanhoCelula - margem);
-      ctx.lineTo(x + margem, y + tamanhoCelula - margem - canto);
-      break;
-    case 6: // Oeste: meio da borda esquerda
-      ctx.moveTo(x + margem, centroY - comprimento / 2);
-      ctx.lineTo(x + margem, centroY + comprimento / 2);
-      break;
-    case 7: // Noroeste: quina superior esquerda
-      ctx.moveTo(x + margem, y + margem + canto);
-      ctx.lineTo(x + margem, y + margem);
-      ctx.lineTo(x + margem + canto, y + margem);
-      break;
-  }
-  ctx.stroke();
-}
-
-function desenharProjetil(projetil, geometria) {
-  if (!projetil.ativo) return;
-  const { tamanhoCelula, offsetX, offsetY } = geometria;
-  const centroX = offsetX + (projetil.coluna + 0.5) * tamanhoCelula;
-  const centroY = offsetY + (projetil.linha + 0.5) * tamanhoCelula;
-  const lado = tamanhoCelula * 0.28;
-  const [dx, dy] = DIRECOES[projetil.direcao];
-  const largura = dx === 0 ? lado * 0.7 : lado;
-  const altura = dy === 0 ? lado * 0.7 : lado;
-
-  ctx.save();
-  ctx.translate(centroX, centroY);
-  ctx.rotate(Math.atan2(dy, dx));
-  ctx.fillStyle = projetil.cor;
-  ctx.fillRect(-largura / 2, -altura / 2, largura, altura);
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = Math.max(1, tamanhoCelula * 0.025);
-  ctx.strokeRect(-largura / 2, -altura / 2, largura, altura);
-  ctx.restore();
-}
-
-function desenharMapa() {
-  const rect = canvas.getBoundingClientRect();
-  const largura = rect.width;
-  const altura = rect.height;
-  if (!largura || !altura || mapa.length !== LINHAS * COLUNAS) return;
-
-  const geometria = obterGeometria();
-  const { tamanhoCelula, offsetX, offsetY } = geometria;
-
-  ctx.clearRect(0, 0, largura, altura);
-  ctx.fillStyle = "#202820";
-  ctx.fillRect(0, 0, largura, altura);
-
-  // Cada célula recebe preenchimento e uma borda escura explícita.
-  // Isso mantém a grade visível mesmo quando as células são pequenas.
-  for (let linha = 0; linha < LINHAS; linha++) {
-    for (let coluna = 0; coluna < COLUNAS; coluna++) {
-      const tipo = obterCelula(linha, coluna);
-      const x = offsetX + coluna * tamanhoCelula;
-      const y = offsetY + linha * tamanhoCelula;
-
-      if (tipo === OBSTACULO) ctx.fillStyle = "#59645b";
-      else if (tipo === PONTE) ctx.fillStyle = "#c49a5a";
-      else ctx.fillStyle = "#829875";
-
-      ctx.fillRect(x, y, tamanhoCelula, tamanhoCelula);
-      ctx.strokeStyle = "#263329";
-      ctx.lineWidth = Math.max(1, Math.min(2, tamanhoCelula * 0.07));
-      ctx.strokeRect(
-        x + ctx.lineWidth / 2,
-        y + ctx.lineWidth / 2,
-        Math.max(0, tamanhoCelula - ctx.lineWidth),
-        Math.max(0, tamanhoCelula - ctx.lineWidth)
-      );
-    }
-  }
-
-  // Contorno externo da área de jogo.
-  ctx.strokeStyle = "#101810";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(
-    offsetX + 1,
-    offsetY + 1,
-    COLUNAS * tamanhoCelula - 2,
-    LINHAS * tamanhoCelula - 2
-  );
-
-  desenharTanque(jogadores[1], geometria);
-  desenharTanque(jogadores[2], geometria);
-  if (jogadores[1].tiro) desenharProjetil(jogadores[1].tiro, geometria);
-  if (jogadores[2].tiro) desenharProjetil(jogadores[2].tiro, geometria);
-}
-
-function moverJogador(numero) {
-  if (!jogoAtivo) return;
-  const jogador = jogadores[numero];
-  if (jogador.movimento === null) return;
-
-  const [dx, dy] = DIRECOES[jogador.movimento];
-  const novaColuna = jogador.coluna + dx;
-  const novaLinha = jogador.linha + dy;
-
-  // Não atravessa obstáculos nem sai do mapa.
-  if (obterCelula(novaLinha, novaColuna) === OBSTACULO) return;
-
-  // Evita que o tanque atravesse a quina de dois obstáculos na diagonal.
-  if (dx !== 0 && dy !== 0) {
-    if (obterCelula(jogador.linha, novaColuna) === OBSTACULO ||
-        obterCelula(novaLinha, jogador.coluna) === OBSTACULO) return;
-  }
-
-  // Impede que os dois tanques ocupem a mesma célula.
-  const outro = jogadores[numero === 1 ? 2 : 1];
-  if (outro.coluna === novaColuna && outro.linha === novaLinha) return;
-
-  jogador.coluna = novaColuna;
-  jogador.linha = novaLinha;
-  desenharMapa();
-}
-
-function atirar(numero) {
-  if (!jogoAtivo) return;
-  const jogador = jogadores[numero];
-  if (jogador.tiro && jogador.tiro.ativo) return; // Um projétil ativo por tanque.
-
-  const [dx, dy] = DIRECOES[jogador.direcao];
-  const colunaInicial = jogador.coluna + dx;
-  const linhaInicial = jogador.linha + dy;
-  if (obterCelula(linhaInicial, colunaInicial) === OBSTACULO) return;
-
-  jogador.tiro = {
-    coluna: colunaInicial,
-    linha: linhaInicial,
-    direcao: jogador.direcao,
-    passos: 1,
-    ativo: true,
-    cor: jogador.cor
-  };
-  desenharMapa();
-}
-
-function atualizarProjetil(numero) {
-  const jogador = jogadores[numero];
-  const tiro = jogador.tiro;
-  if (!tiro || !tiro.ativo) return;
-
-  const [dx, dy] = DIRECOES[tiro.direcao];
-  const proximaColuna = tiro.coluna + dx;
-  const proximaLinha = tiro.linha + dy;
-  const outro = jogadores[numero === 1 ? 2 : 1];
-
-  // O projétil para ao atingir um obstáculo ou o outro tanque.
-  if (obterCelula(proximaLinha, proximaColuna) === OBSTACULO) {
-    tiro.ativo = false;
-  } else if (outro.coluna === proximaColuna && outro.linha === proximaLinha) {
-    tiro.ativo = false;
-    receberDano(numero === 1 ? 2 : 1);
-  } else {
-    tiro.coluna = proximaColuna;
-    tiro.linha = proximaLinha;
-    tiro.passos++;
-    if (tiro.passos >= 10) tiro.ativo = false; // Alcance máximo de 10 células.
-  }
-
-  if (!tiro.ativo) jogador.tiro = null;
-  desenharMapa();
-}
-
-function configurarBotoesDeTiro() {
-  document.querySelectorAll(".fire").forEach(botao => {
-    botao.addEventListener("pointerdown", evento => {
-      evento.preventDefault();
-      atirar(Number(botao.dataset.player));
-    });
+function configurarDpad(){document.querySelectorAll('.dpad button').forEach(b=>{
+  const n=Number(b.dataset.player),d=Number(b.dataset.direction);
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);jogadores[n].movimento=d;moverJogador(n,d);});
+  const soltar=e=>{e.preventDefault();if(jogadores[n].movimento===d)jogadores[n].movimento=null;};
+  b.addEventListener('pointerup',soltar);b.addEventListener('pointercancel',soltar);b.addEventListener('lostpointercapture',()=>{if(jogadores[n].movimento===d)jogadores[n].movimento=null;});
+});}
+function configurarTiro(){document.querySelectorAll('.fire').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();atirar(Number(b.dataset.player));}));}
+function configurarTeclado(){
+  const mapaTeclas={w:[1,0],d:[1,1],s:[1,2],a:[1,3],ArrowUp:[2,0],ArrowRight:[2,1],ArrowDown:[2,2],ArrowLeft:[2,3]};
+  window.addEventListener('keydown',e=>{
+    const tecla=e.key;
+    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' ','Enter'].includes(tecla))e.preventDefault();
+    if(teclas.has(tecla))return;teclas.add(tecla);
+    if(mapaTeclas[tecla]){const [n,d]=mapaTeclas[tecla];jogadores[n].movimento=d;moverJogador(n,d);}
+    if(tecla===' '){atirar(1);}if(tecla==='Enter'){atirar(2);}
   });
+  window.addEventListener('keyup',e=>{teclas.delete(e.key);if(mapaTeclas[e.key]){const [n,d]=mapaTeclas[e.key];if(jogadores[n].movimento===d)jogadores[n].movimento=null;}});
+  window.addEventListener('blur',()=>{teclas.clear();for(const n of [1,2])jogadores[n].movimento=null;});
 }
+function redimensionarCanvas(){const dpr=window.devicePixelRatio||1,r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;const w=Math.max(1,Math.round(r.width*dpr)),h=Math.max(1,Math.round(r.height*dpr));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}ctx.setTransform(dpr,0,0,dpr,0,0);desenharMapa();}
 
-function configurarControles() {
-  document.querySelectorAll(".dpad button").forEach(botao => {
-    const numero = Number(botao.dataset.player);
-    const direcao = Number(botao.dataset.direction);
-
-    // Pointer Events funcionam com mouse e toque; cada jogador tem seu próprio estado.
-    botao.addEventListener("pointerdown", evento => {
-      evento.preventDefault();
-      botao.setPointerCapture(evento.pointerId);
-      if (!jogoAtivo) return;
-      jogadores[numero].movimento = direcao;
-      jogadores[numero].direcao = direcao;
-      moverJogador(numero); // Primeiro passo imediato.
-      desenharMapa();
-    });
-
-    const soltar = evento => {
-      evento.preventDefault();
-      jogadores[numero].movimento = null;
-    };
-    botao.addEventListener("pointerup", soltar);
-    botao.addEventListener("pointercancel", soltar);
-    botao.addEventListener("lostpointercapture", () => {
-      jogadores[numero].movimento = null;
-    });
-  });
-}
-
-function redimensionarCanvas() {
-  const dpr = window.devicePixelRatio || 1;
-  const rect = canvas.getBoundingClientRect();
-  if (!rect.width || !rect.height) {
-    requestAnimationFrame(redimensionarCanvas);
-    return;
-  }
-  const larguraInterna = Math.max(1, Math.round(rect.width * dpr));
-  const alturaInterna = Math.max(1, Math.round(rect.height * dpr));
-
-  if (canvas.width !== larguraInterna || canvas.height !== alturaInterna) {
-    canvas.width = larguraInterna;
-    canvas.height = alturaInterna;
-  }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  desenharMapa();
-}
-
-// Repete o movimento enquanto o botão direcional estiver pressionado.
-setInterval(() => {
-  if (!jogoAtivo) return;
-  moverJogador(1);
-  moverJogador(2);
-  atualizarProjetil(1);
-  atualizarProjetil(2);
-}, 150);
-
-document.getElementById("newMap").addEventListener("click", () => {
-  // Novo mapa também reinicia vidas, posições e projéteis.
-  iniciarPartida();
-});
-
-overlayButton.addEventListener("click", iniciarPartida);
-window.addEventListener("resize", redimensionarCanvas);
-if ("ResizeObserver" in window) {
-  new ResizeObserver(redimensionarCanvas).observe(canvas);
-}
-
-// Inicialização
-configurarControles();
-configurarBotoesDeTiro();
-gerarMapa();
-redimensionarCanvas();
-atualizarHUD();
-mostrarTela("TANK GAME", "Dois tanques, cinco vidas cada. Quem será o vencedor?", "INICIAR PARTIDA", "⚔");
+$('overlayButton').addEventListener('click',()=>{if(partidaEncerrada||!mapa.length)iniciarPartida();else proximaRodada();});
+$('newMap').addEventListener('click',()=>{iniciarPartida();});
+setInterval(()=>{if(!jogoAtivo)return;for(const n of [1,2]){moverJogador(n);atualizarTiros(n);}},150);
+window.addEventListener('resize',redimensionarCanvas);
+if('ResizeObserver'in window)new ResizeObserver(redimensionarCanvas).observe(canvas);
+configurarDpad();configurarTiro();configurarTeclado();
+gerarMapa();resetarTanques();jogoAtivo=false;mostrarOverlay('TANK GAME','Dois jogadores, cinco vidas cada. Vença duas rodadas para ganhar a melhor de três.','INICIAR PARTIDA');redimensionarCanvas();
